@@ -20,6 +20,21 @@ const EVENTS = ['60', '100', '200', '400', '800', '1500', 'Mile', '3000', '5000'
   'HJ', 'PV', 'LJ', 'TJ', 'SP', 'DT', 'HT', 'JT', 'WT', 'Pent', 'Hep', 'Dec'];
 const ev = () => S.settings.event || '';
 const up = (e = ev()) => FIELD.test(e);
+// look: theme and accent live in this browser; index.html applies them before first paint
+const ACCENTS = [['Gold', '#e8ae3a'], ['Track red', '#e0603a'], ['Blue', '#4f8fe8'], ['Green', '#3fb47a'], ['Purple', '#9b7be8'], ['Pink', '#e2669b']];
+const accent = () => localStorage.accent || '#e8ae3a';
+const dark = () => document.documentElement.dataset.theme !== 'light';
+function applyLook() {
+  const t = localStorage.theme || 'system', a = accent(), de = document.documentElement;
+  de.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t;
+  de.style.setProperty('--accent', a);
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(a.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+  de.style.setProperty('--on-accent', .2126 * r + .7152 * g + .0722 * b > .18 ? '#17130a' : '#fff'); // dark text on light accents
+  const ic = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="${a}"/><g fill="none" stroke="${getComputedStyle(de).getPropertyValue('--on-accent').trim()}" stroke-width="1.5" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="7"/><rect x="4.75" y="7.75" width="14.5" height="8.5" rx="4.25"/><rect x="7.5" y="10.5" width="9" height="3" rx="1.5"/></g></svg>`;
+  document.querySelector('link[rel=icon]').href = 'data:image/svg+xml,' + encodeURIComponent(ic);
+}
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (!localStorage.theme || localStorage.theme === 'system') { applyLook(); if (S) render(); } });
+applyLook();
 const markVal = v => { const m = String(v ?? '').trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (m[1] ? +m[1] * 60 : 0) + +m[2] : null; };
 const better = (a, b, e) => up(e) ? a > b : a < b;
 const showMark = (v, e) => v == null ? '—' : up(e) ? String(+v.toFixed(2)) : clock(v);
@@ -32,6 +47,8 @@ function niceTicks(mn, mx) {
 }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ICONS = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   today: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   schools: '<path d="M4 21V9l8-5 8 5v12"/><path d="M9 21v-6h6v6"/>',
   grad: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3.5 2.5 8.5 2.5 12 0v-5"/>',
@@ -160,14 +177,14 @@ function render() {
   const sync = !g.has_client ? 'Gmail not set up' : !g.connected ? 'Gmail not connected' : g.running ? (g.note || 'Syncing…')
     : g.error ? 'Sync problem' : g.last_sync ? `Synced ${new Date(g.last_sync * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Waiting to sync';
   const nv = (k, label, count = '', on = view[0] === k) => `<a href="#${k}" class="${on ? 'on' : ''}">${icon(k)}${label}<span class="count">${count || ''}</span></a>`;
-  const initials = (S.settings.name || '').split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
-  $('#nav').innerHTML = `<div class="brand"><span class="mark" aria-hidden="true">${esc(initials)}</span><div>Recruiting${S.demo ? ' <span class="pill">Demo</span>' : ''}<span>${S.pr == null ? 'Set up in Settings' : `${esc(ev())} PR ${esc(S.settings.pr)}`}</span></div></div>
+  $('#nav').innerHTML = `<div class="brand"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="7"/><rect x="4.75" y="7.75" width="14.5" height="8.5" rx="4.25"/><rect x="7.5" y="10.5" width="9" height="3" rx="1.5"/></svg></span><div>Recruiting${S.demo ? ' <span class="pill">Demo</span>' : ''}<span>${S.pr == null ? 'Set up in Settings' : `${esc(ev())} PR ${esc(S.settings.pr)}`}</span></div></div>
     <button class="search" data-cmdk>${icon('search')}Search<kbd>Ctrl K</kbd></button>
     ${nv('today', 'Today', reply + due)}${nv('schools', 'Schools', S.schools.length, view[0] === 'schools' || view[0] === 'school')}
     ${nv('grad', 'College apps', S.schools.filter(s => s.gradMail || s.programs.some(p => p.status)).length)}
     ${nv('mail', 'Mail', S.messages.filter(m => m.is_coach && m.direction === 'in' && !m.seen).length)}
     ${nv('marks', 'Marks')}${nv('map', 'Map')}${nv('calendar', 'Calendar')}${nv('settings', 'Settings')}
-    <a class="sync ${g.error || !g.connected ? 'err' : ''}" href="#settings">${esc(sync)}</a>`;
+    <div class="foot"><a class="sync ${g.error || !g.connected ? 'err' : ''}" href="#settings">${esc(sync)}</a>
+    <button class="theme" data-theme-toggle title="Switch to ${dark() ? 'light' : 'dark'} mode" aria-label="Switch to ${dark() ? 'light' : 'dark'} mode">${icon(dark() ? 'sun' : 'moon')}</button></div>`;
   $('#schoolnames').innerHTML = S.schools.map(s => `<option value="${esc(s.name)}">`).join('');
   const v = !S.settings.name ? settings : { today, schools, school: () => school(+view[1]), grad, mail, marks, map, calendar: () => calendar(view[1]), settings }[view[0]] || today;
   $('#view').innerHTML = v();
@@ -426,9 +443,9 @@ function land() {
   return LAND = dots.join('');
 }
 // filled = a conversation exists, hollow = none; shape keeps "replied" and "said no" apart for red-green colorblind readers
-const MAPK = [['talk', 'Talking or further', '#e8ae3a', s => ['Talking', 'Visit', 'Offer', 'Committed'].includes(s.stageNow)],
-  ['rep', 'Replied', '#62c08e', s => s.stageNow === 'Replied'], ['em', 'Emailed, no reply yet', '#73767e', s => s.stageNow === 'Emailed'],
-  ['no', 'Said no or not a fit', '#de6a60', s => s.stageNow === 'Not a fit', 1], ['nc', 'Not contacted', '#5f626a', s => s.stageNow === 'Not contacted', 1]];
+const MAPK = [['talk', 'Talking or further', 'var(--accent)', s => ['Talking', 'Visit', 'Offer', 'Committed'].includes(s.stageNow)],
+  ['rep', 'Replied', 'var(--good)', s => s.stageNow === 'Replied'], ['em', 'Emailed, no reply yet', 'var(--pin-em)', s => s.stageNow === 'Emailed'],
+  ['no', 'Said no or not a fit', 'var(--bad)', s => s.stageNow === 'Not a fit', 1], ['nc', 'Not contacted', 'var(--pin-nc)', s => s.stageNow === 'Not contacted', 1]];
 let mapF = '';
 const where = s => s.lat != null && s.lon != null ? [s.lat, s.lon] : GEO[s.name];
 function map() {
@@ -436,11 +453,11 @@ function map() {
   const sc = S.schools.filter(where).sort((a, b) => MAPK.indexOf(kind(b)) - MAPK.indexOf(kind(a))); // warmest drawn last, on top
   const pins = sc.map(s => { const [x, y] = proj(...where(s)), k = kind(s), dim = mapF && mapF !== k[0];
     return `<a href="#school/${s.id}" aria-label="${esc(s.name)}, ${esc(s.stageNow)}" data-tip="${esc(s.name)} · ${esc(s.stageNow)}" style="opacity:${dim ? .15 : 1}"><circle class="hit" cx="${x}" cy="${y}" r="11"/>${k[4]
-      ? `<circle class="s" cx="${x}" cy="${y}" r="4.5" fill="#15161a" stroke="${k[2]}" stroke-width="2"/>`
-      : `<circle class="s" cx="${x}" cy="${y}" r="5" fill="${k[2]}" stroke="#15161a" stroke-width="2"/>`}</a>`; }).join('');
+      ? `<circle class="s" cx="${x}" cy="${y}" r="4.5" style="fill:var(--surface);stroke:${k[2]}" stroke-width="2"/>`
+      : `<circle class="s" cx="${x}" cy="${y}" r="5" style="fill:${k[2]};stroke:var(--surface)" stroke-width="2"/>`}</a>`; }).join('');
   const labels = sc.filter(s => ['talk', 'rep'].includes(kind(s)[0]) && (!mapF || mapF === kind(s)[0])).map(s => { const [x, y] = proj(...where(s)); return `<text x="${x + 8}" y="${y + 4}">${esc(s.name)}</text>`; }).join('');
   const hl = S.settings.home_lat ? [+S.settings.home_lat, +S.settings.home_lon] : GEO[S.settings.home_school], [hx, hy] = hl ? proj(...hl) : [];
-  const home = !hl ? '' : `<circle cx="${hx}" cy="${hy}" r="9" fill="none" stroke="#ebebe9" stroke-width="1.5"/><circle cx="${hx}" cy="${hy}" r="2.5" fill="#ebebe9"/><text x="${hx + 12}" y="${hy + 16}" style="fill:#ebebe9">${esc(S.settings.home_school || 'Home')}</text>`;
+  const home = !hl ? '' : `<circle cx="${hx}" cy="${hy}" r="9" style="fill:none;stroke:var(--ink)" stroke-width="1.5"/><circle cx="${hx}" cy="${hy}" r="2.5" style="fill:var(--ink)"/><text x="${hx + 12}" y="${hy + 16}" style="fill:var(--ink)">${esc(S.settings.home_school || 'Home')}</text>`;
   const missing = S.schools.length - sc.length;
   const pick = mapF ? sc.filter(s => kind(s)[0] === mapF).sort((a, b) => a.rank - b.rank) : [];
   return `<h1>Map</h1><p class="sub">Every school on your list, colored by where things stand. Click a dot to open the school.${missing ? ` ${missing} school${missing === 1 ? ' has' : 's have'} no location yet: add one on the school’s page.` : ''}</p>
@@ -646,7 +663,19 @@ function settings() {
     <div style="display:flex;gap:8px">${g.has_client ? `<a href="/oauth/start"><button class="${g.connected ? '' : 'primary'}">${g.connected ? 'Reconnect Gmail' : 'Connect Gmail'}</button></a>` : ''}
     ${g.connected ? '<button data-sync>Sync now</button>' : ''}</div>
     <p class="small muted" style="margin:10px 0 0">Checks every 5 minutes while the app is running. It only reads mail to and from the coaches’ schools, and it can’t send, delete or change anything.</p></div>
-  ${you}`;
+  ${you}${look()}${quit()}`;
+}
+
+function look() {
+  const t = localStorage.theme || 'system', a = accent();
+  return `<div class="card" style="max-width:620px"><h3>Look</h3>
+    <div class="field"><label>Theme</label><div class="seg">${['system', 'light', 'dark'].map(k => `<button data-theme-set="${k}" class="${t === k ? 'on' : ''}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}</div></div>
+    <div class="field"><label for="accentPick">Accent color</label><div class="swatches">${ACCENTS.map(([name, c]) => `<button data-accent="${c}" class="${a === c ? 'on' : ''}" style="background:${c}" title="${name}" aria-label="${name}"></button>`).join('')}
+      <input type="color" id="accentPick" value="${a}" aria-label="Custom accent color" title="Custom color"></div></div>
+    <p class="small muted" style="margin:0">Saved in this browser.</p></div>`;
+}
+function quit() {
+  return `<div class="card" style="max-width:620px"><h3>Stop the app</h3><p style="margin:0 0 10px">The app keeps running in the background after you close this tab, so Gmail stays in sync. Open it again from the desktop shortcut.</p><button data-quit>Stop the app</button></div>`;
 }
 
 function schoolOpened(id) {
@@ -654,10 +683,15 @@ function schoolOpened(id) {
 }
 
 // ---------- events
+document.addEventListener('input', e => { if (e.target.id === 'accentPick') { localStorage.accent = e.target.value; applyLook(); document.querySelectorAll('[data-accent]').forEach(b => b.classList.toggle('on', b.dataset.accent === e.target.value)); } });
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-draft],[data-closedraft],[data-copy],[data-delcontact],[data-dellog],[data-delschool],[data-delprog],[data-sync],[data-go],[data-sort],[data-expand],[data-mailf],[data-ics],[data-resev],[data-cmdk],[data-mapf]');
+  const t = e.target.closest('[data-theme-toggle],[data-theme-set],[data-accent],[data-quit],[data-draft],[data-closedraft],[data-copy],[data-delcontact],[data-dellog],[data-delschool],[data-delprog],[data-sync],[data-go],[data-sort],[data-expand],[data-mailf],[data-ics],[data-resev],[data-cmdk],[data-mapf]');
   if (!t) return;
   const d = t.dataset;
+  if ('themeToggle' in d) { localStorage.theme = dark() ? 'light' : 'dark'; applyLook(); return render(); }
+  if (d.themeSet) { localStorage.theme = d.themeSet; applyLook(); return render(); }
+  if (d.accent) { localStorage.accent = d.accent; applyLook(); return render(); }
+  if ('quit' in d) { await post('quit'); document.body.innerHTML = '<main><h1>Stopped</h1><p class="sub">The app is closed. Open it again from the desktop shortcut.</p></main>'; return; }
   if (d.draft) { openDraft[d.draft] = d.tpl || nextFollowup(S.by[d.draft]).name; location.hash = 'school/' + d.draft; render(); }
   else if (d.closedraft) { delete openDraft[d.closedraft]; render(); }
   else if ('copy' in d) { await navigator.clipboard.writeText($('#draftText').value); toast('Copied'); }

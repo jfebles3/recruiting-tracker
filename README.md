@@ -44,11 +44,18 @@ Needs Python 3.12 or newer.
 python app.py
 ```
 
-On Windows you can double-click `start.cmd` instead.
+To open it with one click from now on, add a shortcut once:
+
+```
+python app.py --install
+```
+
+That puts **Recruiting Tracker** on your desktop (and in the Start menu on Windows). Clicking it starts the app in the background with no console window and opens it in your browser. Clicking it again while it runs just opens the page. To stop it, use **Settings → Stop the app**. On a Mac the shortcut is a `.command` file on the desktop. On Linux it goes in your app menu.
 
 1. **Settings** opens first. Enter your name, event, PR, transfer term and current school. Everything stays on your computer.
 2. **Schools**: add schools one at a time, or click **Import CSV**.
 3. **Connect Gmail** (optional, see below) so the app can track replies for you.
+4. **Settings → Look**: pick light, dark or your system theme, and an accent color. The moon or sun button at the bottom of the sidebar switches the theme anytime.
 
 ### School CSV
 

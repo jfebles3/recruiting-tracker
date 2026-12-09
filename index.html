@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Recruiting</title>
+<link rel="icon" href="/static/icon.svg">
 <link rel="stylesheet" href="/static/app.css">
+<script>/* look before first paint: no flash of the wrong theme */
+(function () { var t = localStorage.theme || 'system', d = document.documentElement;
+  d.dataset.theme = t === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t;
+  if (localStorage.accent) d.style.setProperty('--accent', localStorage.accent); })();</script>
 </head>
 <body>
 <nav id="nav"></nav>

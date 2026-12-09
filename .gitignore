@@ -9,3 +9,4 @@ token.json
 # Local tooling
 .claude/
 __pycache__/
+app.log

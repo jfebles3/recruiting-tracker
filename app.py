@@ -1,11 +1,12 @@
 """Recruiting tracker: local web app. Run `python app.py`, then open http://127.0.0.1:8417.
+`python app.py --install` adds a desktop shortcut that opens it with one click.
 
 Stdlib only. Data lives next to this file:
   recruit.db          everything the app knows (demo.db with --demo)
   client_secret.json  your Google OAuth desktop client (see README.md)
   token.json          Gmail sign-in (read-only scope), written after you connect
 """
-import base64, datetime as dt, email.utils, hashlib, html, json, os, re, secrets, sqlite3, sys
+import base64, datetime as dt, email.utils, hashlib, html, json, os, re, secrets, socket, sqlite3, subprocess, sys
 import threading, time, urllib.parse, urllib.request, urllib.error, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -365,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return self.send(403)
         u = urllib.parse.urlparse(self.path)
-        static = {'/': ('index.html', 'text/html'), '/static/app.css': ('static/app.css', 'text/css'),
+        static = {'/': ('index.html', 'text/html'), '/static/app.css': ('static/app.css', 'text/css'), '/static/icon.svg': ('static/icon.svg', 'image/svg+xml'),
                   '/static/app.js': ('static/app.js', 'text/javascript'), '/templates.js': (os.path.join(DATA, 'templates.js'), 'text/javascript'),
                   '/deadlines.json': (os.path.join(DATA, 'deadlines.json'), 'application/json'),
                   '/results.json': (os.path.join(DATA, 'results.json'), 'application/json')}
@@ -398,6 +399,10 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}')
         parts = self.path.strip('/').split('/')[1:]  # drop 'api'
+        if parts == ['quit']:  # Settings → Stop the app (there is no console window to close)
+            self.json({'ok': True})
+            threading.Thread(target=lambda: (time.sleep(.3), os._exit(0)), daemon=True).start()
+            return
         c = db()
         try:
             with c:
@@ -450,7 +455,43 @@ class Handler(BaseHTTPRequestHandler):
         self.json({'ok': True})
 
 
+def install():
+    """Desktop (and Start menu) shortcut that starts the app with no console window and opens it."""
+    name, app = 'Recruiting Tracker', os.path.join(HERE, 'app.py')
+    if sys.platform == 'win32':
+        pyw = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+        q = lambda s: s.replace("'", "''")  # PowerShell single-quoted string
+        ps = (f"$s = New-Object -ComObject WScript.Shell; foreach ($d in @($s.SpecialFolders('Desktop'), $s.SpecialFolders('Programs'))) {{ "
+              f"$l = $s.CreateShortcut((Join-Path $d '{name}.lnk')); $l.TargetPath = '{q(pyw if os.path.exists(pyw) else sys.executable)}'; "
+              f"$l.Arguments = '\"{q(app)}\"'; $l.WorkingDirectory = '{q(HERE)}'; $l.IconLocation = '{q(os.path.join(HERE, 'static', 'icon.ico'))}'; "
+              f"$l.Description = 'Open the recruiting tracker'; $l.Save(); $d }}")
+        where = subprocess.run(['powershell', '-NoProfile', '-Command', ps], check=True, capture_output=True, text=True).stdout.splitlines()
+    elif sys.platform == 'darwin':
+        where = [os.path.expanduser(f'~/Desktop/{name}.command')]
+        with open(where[0], 'w') as f:
+            f.write(f'#!/bin/sh\ncd "{HERE}" && nohup "{sys.executable}" app.py >/dev/null 2>&1 &\n')
+        os.chmod(where[0], 0o755)
+    else:
+        where = [os.path.expanduser('~/.local/share/applications/recruiting-tracker.desktop')]
+        os.makedirs(os.path.dirname(where[0]), exist_ok=True)
+        with open(where[0], 'w') as f:
+            f.write(f'[Desktop Entry]\nType=Application\nName={name}\nExec="{sys.executable}" "{app}"\nIcon={HERE}/static/icon.svg\nTerminal=false\n')
+    print('Shortcut added:', *where, sep='\n  ')
+
+
 def main():
+    if '--install' in sys.argv:
+        return install()
+    url = f'http://127.0.0.1:{PORT}/'
+    try:  # already running (a second click on the shortcut): just open it
+        socket.create_connection(('127.0.0.1', PORT), timeout=.5).close()
+        if '--no-browser' not in sys.argv:
+            webbrowser.open(url)
+        return
+    except OSError:
+        pass
+    if sys.stdout is None:  # pythonw (the shortcut) has no console: keep output in app.log
+        sys.stdout = sys.stderr = open(os.path.join(HERE, 'app.log'), 'a', buffering=1, encoding='utf-8')
     c = db()
     c.executescript(SCHEMA)
     try:
@@ -465,7 +506,6 @@ def main():
     c.close()
     if not DEMO:
         threading.Thread(target=GMAIL.loop, daemon=True).start()
-    url = f'http://127.0.0.1:{PORT}/'
     print(f'Recruiting tracker running at {url}  (Ctrl+C to stop)')
     if '--no-browser' not in sys.argv:
         webbrowser.open(url)
