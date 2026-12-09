@@ -8,6 +8,8 @@ Python standard library on the back end, plain HTML, CSS and JavaScript on the f
 
 ![Today](docs/screenshots/today.png)
 
+**New here?** Jump to [Get started](#get-started). On Windows it's a download and a double-click.
+
 ## Try the demo
 
 ```
@@ -36,26 +38,36 @@ The demo uses a made-up 800m runner with 37 schools, coach conversations, a race
 - **Drafts**: email templates that fill in the coach, school and your PR. The app never sends email. You copy the draft into Gmail and send it yourself.
 - **Log bar**: type what happened on a call or visit. Logging a call moves the school to Talking.
 
-## Use it for yourself
+## Get started
 
-Needs Python 3.12 or newer.
+### Windows
+
+1. Install [Python](https://www.python.org/downloads/) 3.12 or newer. In the installer, tick **Add python.exe to PATH**.
+2. On this page, click the green **Code** button, then **Download ZIP**.
+3. Unzip it somewhere you'll keep it, like `Documents`. Your data is saved in this folder, so don't leave it in `Downloads`.
+4. Open the folder and double-click `start.cmd`. If Windows warns about a downloaded file, click **More info → Run anyway**.
+
+The first run adds a **Recruiting Tracker** shortcut to your desktop and Start menu, then opens the app in your browser. After that, open it from the shortcut. No terminal needed.
+
+### Mac and Linux
+
+Install Python 3.12 or newer, download the ZIP as above, open a terminal in the folder, and run:
 
 ```
-python app.py
+python3 app.py --install
+python3 app.py
 ```
 
-To open it with one click from now on, add a shortcut once:
+The first command adds a desktop shortcut (a `.command` file on a Mac, an app-menu entry on Linux). The second opens the app now.
 
-```
-python app.py --install
-```
-
-That puts **Recruiting Tracker** on your desktop (and in the Start menu on Windows). Clicking it starts the app in the background with no console window and opens it in your browser. Clicking it again while it runs just opens the page. To stop it, use **Settings → Stop the app**. On a Mac the shortcut is a `.command` file on the desktop. On Linux it goes in your app menu.
+### First time in the app
 
 1. **Settings** opens first. Enter your name, event, PR, transfer term and current school. Everything stays on your computer.
 2. **Schools**: add schools one at a time, or click **Import CSV**.
 3. **Connect Gmail** (optional, see below) so the app can track replies for you.
 4. **Settings → Look**: pick light, dark or your system theme, and an accent color. The moon or sun button at the bottom of the sidebar switches the theme anytime.
+
+The app keeps running in the background so Gmail stays in sync. Clicking the shortcut again just opens the page. To stop it, use **Settings → Stop the app**.
 
 ### School CSV
 
