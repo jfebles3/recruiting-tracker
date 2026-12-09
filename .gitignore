@@ -1,0 +1,11 @@
+# Personal data: never commit
+private/
+recruit.db
+*.db
+client_secret.json
+token.json
+*.xlsx
+
+# Local tooling
+.claude/
+__pycache__/
