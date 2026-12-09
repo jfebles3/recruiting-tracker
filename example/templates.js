@@ -2,7 +2,10 @@
 //
 // Fill-ins the app replaces for you:
 //   {coach}  coach's last name        {school}  school name
-//   {pr}     your PR (from Settings)  {major}   the program you're targeting there
+//   {pr}     your PR                  {event}   your main event
+//   {name}   your name                {term}    when you'd transfer, e.g. Fall 2027
+//   {home}   your current school
+//   {major}  the program you're targeting there
 //   {first}  date of your first email to that school
 // Anything in [square brackets] is for you to fill in before sending.
 //
@@ -13,44 +16,44 @@
 window.TEMPLATES = [
   // ---------- weekly follow-ups (one new question each time)
   { kind: 'followup', name: 'Follow-up: recruiting process',
-    body: `I wanted to follow up on my interest in {school} for fall 2027. What does your recruiting process look like for graduate transfers?` },
+    body: `I wanted to follow up on my interest in {school} for {term}. What does your recruiting process look like for graduate transfers?` },
   { kind: 'followup', name: 'Follow-up: room in the group',
-    body: `I’m still interested in {school} for fall 2027. Do you have a sense of when you’ll know whether there’s room for a graduate transfer in the men’s hurdles group?` },
+    body: `I’m still interested in {school} for {term}. Do you have a sense of when you’ll know whether there’s room for a graduate transfer in the {event} group?` },
   { kind: 'followup', name: 'Follow-up: brief call',
-    body: `I’m following up on my interest in {school} for fall 2027. Would you be open to a brief call about the program and your plans for the hurdles group?` },
+    body: `I’m following up on my interest in {school} for {term}. Would you be open to a brief call about the program and your plans for the {event} group?` },
   { kind: 'followup', name: 'Follow-up: target mark',
-    body: `I’m still very interested in {school} for fall 2027. Is there a mark you’d want to see from me this season for you to consider me?` },
+    body: `I’m still very interested in {school} for {term}. Is there a mark you’d want to see from me this season for you to consider me?` },
   { kind: 'followup', name: 'Follow-up: anything else to send',
-    body: `I wanted to check in again about fall 2027. Is there anything else I can send you, such as my transcript or more race video, that would help with your evaluation?` },
+    body: `I wanted to check in again about {term}. Is there anything else I can send you, such as my transcript or more race video, that would help with your evaluation?` },
   { kind: 'followup', name: 'Follow-up: grad program fit',
-    body: `I’m still interested in {school} and the {major} program for fall 2027. Are you planning to add any graduate transfers in the 400m hurdles?` },
+    body: `I’m still interested in {school} and the {major} program for {term}. Are you planning to add any graduate transfers in the {event}?` },
   { kind: 'followup', name: 'Follow-up: right person on staff',
-    body: `I wanted to follow up once more about fall 2027. If you’re not the right person for the men’s 400m hurdles, is there someone else on staff I should reach out to?` },
+    body: `I wanted to follow up once more about {term}. If you’re not the right person for the {event}, is there someone else on staff I should reach out to?` },
   { kind: 'followup', name: 'Follow-up: when to check back',
-    body: `I hope preparation for the season is going well. I’m still very interested in {school} for fall 2027. When would be a good time to check back in with you?` },
+    body: `I hope preparation for the season is going well. I’m still very interested in {school} for {term}. When would be a good time to check back in with you?` },
 
   // ---------- first contact
   { kind: 'other', name: 'First email (full intro)',
-    subject: 'Fall 2027 Graduate Transfer | {name} | {pr} 400H',
-    body: `My name is [your name], and I’m a 400m hurdler at [your school] in the graduate transfer portal for fall 2027. My PR is {pr}, and [your best result last season]. [One line about a team result.]
+    subject: '{term} Transfer | {name} | {pr} {event}',
+    body: `My name is {name}, and I’m an athlete at {home} in the graduate transfer portal for {term}. My PR is {pr}, and [your best result last season]. [One line about a team result.]
 
-I’m graduating this spring with a bachelor’s degree in [major] and expect to have [N] years of eligibility remaining. I’m interested in pursuing a master’s degree at {school} while continuing to develop in the hurdles.
+I’m graduating this spring with a bachelor’s degree in [major] and expect to have [N] years of eligibility remaining. I’m interested in pursuing a master’s degree at {school} while continuing to develop in the {event}.
 
-Are you recruiting graduate transfers in the 400m hurdles for fall 2027? I’d appreciate the chance to discuss where I might fit and what marks you’d want to see from me this season.
+Are you recruiting graduate transfers in the {event} for {term}? I’d appreciate the chance to discuss where I might fit and what marks you’d want to see from me this season.
 
 TFRRS Profile: [your TFRRS link]
 {pr} Race Video: [race video link]`, signature: 'full' },
   { kind: 'other', name: 'Referred by another coach',
-    body: `Coach [name] suggested I reach out to you about the men’s 400m hurdles. I’m a 400m hurdler at [your school] in the graduate transfer portal for fall 2027, with a PR of {pr}.
+    body: `Coach [name] suggested I reach out to you about the {event}. I’m an athlete at {home} in the graduate transfer portal for {term}, with a PR of {pr}.
 
-I’m graduating this spring with a [major] degree, have [N] years of eligibility remaining, and I’m interested in the {major} program at {school}. Are you recruiting graduate transfers in the 400m hurdles for fall 2027?
+I’m graduating this spring with a [major] degree, have [N] years of eligibility remaining, and I’m interested in the {major} program at {school}. Are you recruiting graduate transfers in the {event} for {term}?
 
 TFRRS Profile: [your TFRRS link]
 {pr} Race Video: [race video link]`, signature: 'full' },
 
   // ---------- after they respond
   { kind: 'other', name: 'Thank you after a call',
-    body: `Thank you for taking the time to talk with me [today / yesterday]. I enjoyed learning more about {school} and your plans for the hurdles group, and I’m even more interested in competing for you in fall 2027.
+    body: `Thank you for taking the time to talk with me [today / yesterday]. I enjoyed learning more about {school} and your plans for the {event} group, and I’m even more interested in competing for you in {term}.
 
 [Next step you agreed on, e.g. I’ll send my unofficial transcript this week.]` },
   { kind: 'other', name: 'Reply: roster full / wait until spring',
@@ -62,31 +65,31 @@ TFRRS Profile: [your TFRRS link]
   { kind: 'other', name: 'Asking about financial support',
     body: `Thank you again for your interest. Could you share what kind of financial support might be available for a graduate transfer in my situation?` },
   { kind: 'other', name: 'Asking about a visit',
-    body: `I’m very interested in {school} for fall 2027 and would love to visit campus to meet the team and learn more about the {major} program. Would a visit be possible this [winter / spring]?` },
+    body: `I’m very interested in {school} for {term} and would love to visit campus to meet the team and learn more about the {major} program. Would a visit be possible this [winter / spring]?` },
 
   // ---------- updates
   { kind: 'other', name: 'Season / PR update',
-    body: `I wanted to share an update from this weekend. I ran [mark] in the [400m hurdles / open 400m] at [meet].
+    body: `I wanted to share an update from this weekend. I ran [mark] in the [event] at [meet].
 
 [Race video link]
 
-I’m still very interested in {school} for fall 2027 and would appreciate hearing where I stand.` },
+I’m still very interested in {school} for {term} and would appreciate hearing where I stand.` },
   { kind: 'other', name: 'Applied to the grad program',
-    body: `I wanted to let you know that I’ve applied to the {major} program at {school} for fall 2027. I’m still very interested in joining the hurdles group. Is there anything else you need from me on the athletics side?` },
+    body: `I wanted to let you know that I’ve applied to the {major} program at {school} for {term}. I’m still very interested in joining the {event} group. Is there anything else you need from me on the athletics side?` },
   { kind: 'other', name: 'Admitted to the grad program',
-    body: `I’m excited to share that I’ve been admitted to the {major} program at {school} for fall 2027. I’d love to talk about joining the team. Would you have time for a call in the next couple of weeks?` },
+    body: `I’m excited to share that I’ve been admitted to the {major} program at {school} for {term}. I’d love to talk about joining the team. Would you have time for a call in the next couple of weeks?` },
 
   // ---------- closing the loop
   { kind: 'other', name: 'Committed elsewhere',
-    body: `I wanted to let you know that I’ve decided to continue my career at [school] for fall 2027. Thank you for your time and for considering me. I really appreciated it, and I wish you and the team a great season.` },
+    body: `I wanted to let you know that I’ve decided to continue my career at [school] for {term}. Thank you for your time and for considering me. I really appreciated it, and I wish you and the team a great season.` },
 ];
 
 // Your sign-offs. 'short' is what you use on follow-ups; 'full' is on your first email.
 window.SIGNATURES = {
   short: `Thank you,
-[Your name]`,
+{name}`,
   full: `Thank you,
-[Your name]
-[Your school] Track & Field
+{name}
+{home} Track & Field
 [phone]`,
 };

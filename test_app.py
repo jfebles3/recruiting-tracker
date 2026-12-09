@@ -56,8 +56,29 @@ class T(unittest.TestCase):
                                  'parts': [{'mimeType': 'text/plain', 'body': {'data': data}}]}})
         self.assertEqual((m['from_addr'], m['to_addrs'], m['body'], m['snippet']),
                          ('coach@state.edu', ['me@gmail.com', 'a@b.edu'], 'Body text', "I'm"))
-        self.assertEqual(app.parse_deadline('June 1, 2027'), '2027-06-01')
-        self.assertIsNone(app.parse_deadline('See deadline details'))
+
+    def test_add_schools_from_csv_rows(self):
+        rows = [{'School': 'Oregon', 'Conference': 'Big Ten', 'Coach': 'Coach C', 'Email': 'c@uo.edu', 'Team best': '1:48.10', 'lat': '44.04'},
+                {'school': 'oregon', 'coach': 'Coach D', 'email': 'd@uo.edu'},  # same school again: only a new contact
+                {'school': 'Iowa State'}, {'school': ''}]
+        self.assertEqual(app.add_schools(self.c, rows), 1)
+        r = self.c.execute("select id, rank, conference, roster_best, lat from schools where name='Oregon'").fetchone()
+        self.assertEqual(tuple(r)[1:], (10, 'Big Ten', '1:48.10', 44.04))
+        self.assertEqual(self.c.execute('select count(*) from contacts where school_id=?', (r[0],)).fetchone()[0], 2)
+
+    def test_home_domain_is_not_used_to_match(self):
+        app.set_setting(self.c, 'home_domain', 'state.edu')
+        self.assertIn('state.edu', app.freemail(self.c))
+        self.assertFalse(app.store_message(self.c, ME, msg('h', 'teammate@state.edu', [ME], thread='t7')))
+
+    def test_demo_seed(self):
+        import demo
+        c = self.c
+        c.execute('delete from schools')
+        c.execute('delete from contacts')
+        demo.seed(c)
+        self.assertEqual(c.execute('select count(*) from schools').fetchone()[0], 37)
+        self.assertEqual(app.setting(c, 'event'), '800')
 
 
 if __name__ == '__main__':

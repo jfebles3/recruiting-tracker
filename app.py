@@ -1,35 +1,32 @@
 """Recruiting tracker: local web app. Run `python app.py`, then open http://127.0.0.1:8417.
 
 Stdlib only. Data lives next to this file:
-  recruit.db          everything the app knows
-  client_secret.json  your Google OAuth desktop client (see SETUP.md)
+  recruit.db          everything the app knows (demo.db with --demo)
+  client_secret.json  your Google OAuth desktop client (see README.md)
   token.json          Gmail sign-in (read-only scope), written after you connect
 """
 import base64, datetime as dt, email.utils, hashlib, html, json, os, re, secrets, sqlite3, sys
-import threading, time, urllib.parse, urllib.request, urllib.error, webbrowser, zipfile
-import xml.etree.ElementTree as ET
+import threading, time, urllib.parse, urllib.request, urllib.error, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(HERE, 'recruit.db')
+DEMO = '--demo' in sys.argv  # made-up athlete and schools, for screenshots and trying the app
+DB = os.path.join(HERE, 'demo.db' if DEMO else 'recruit.db')
 CLIENT = os.path.join(HERE, 'client_secret.json')
 TOKEN = os.path.join(HERE, 'token.json')
-# Personal details live in private/ (git-ignored). A fresh clone falls back to example/.
-DATA = os.path.join(HERE, 'private' if os.path.isdir(os.path.join(HERE, 'private')) else 'example')
-with open(os.path.join(DATA, 'profile.json'), encoding='utf-8') as f:
-    PROFILE = json.load(f)
-SHEET = os.path.expanduser(PROFILE.get('sheet', ''))
+# Your own templates and research files live in private/ (git-ignored). A fresh clone falls back to example/.
+DATA = os.path.join(HERE, 'demo' if DEMO else 'private' if os.path.isdir(os.path.join(HERE, 'private')) else 'example')
 PORT = 8417
 SCOPE = 'https://www.googleapis.com/auth/gmail.readonly'
 SYNC_EVERY = 300          # seconds
-SYNC_FROM = '2026/08/01'  # first sync looks back to here
-FREEMAIL = {'gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com', 'aol.com', PROFILE['home']['domain']}
+SYNC_DAYS = 180          # first sync looks back this far, unless Settings has a start date
+FREEMAIL = {'gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com', 'aol.com'}
 
 SCHEMA = """
 create table if not exists schools(id integer primary key, name text unique, conference text, rank int, tier text,
   roster_best text, fall_best text, reason text, roster_url text, major text, sheet_status text,
   stage text default '', target_mark real, target_note text default '', waiting_on text default '', notes text default '',
-  snooze_until text default '');
+  snooze_until text default '', lat real, lon real);
 create table if not exists contacts(id integer primary key, school_id int, name text, email text, role text, auto int default 0);
 create table if not exists messages(id text primary key, thread_id text, school_id int, direction text, from_addr text,
   from_name text, to_addrs text, subject text, snippet text, body text, ts int, is_coach int, seen int default 1);
@@ -57,104 +54,40 @@ def set_setting(c, key, value):
     c.execute('insert or replace into settings values(?,?)', (key, str(value)))
 
 
-# ---------------------------------------------------------------- spreadsheet import
+# ---------------------------------------------------------------- adding schools
 
-def read_xlsx(path):
-    """{sheet name: [rows]} using only the stdlib."""
-    m = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
-    r_ns = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
-    z = zipfile.ZipFile(path)
-    ss = []
-    if 'xl/sharedStrings.xml' in z.namelist():
-        for si in ET.fromstring(z.read('xl/sharedStrings.xml')).findall(f'{{{m}}}si'):
-            ss.append(''.join(t.text or '' for t in si.iter(f'{{{m}}}t')))
-    wb = ET.fromstring(z.read('xl/workbook.xml'))
-    rels = {r.get('Id'): r.get('Target') for r in ET.fromstring(z.read('xl/_rels/workbook.xml.rels'))}
-    out = {}
-    for s in wb.find(f'{{{m}}}sheets'):
-        tgt = rels[s.get(f'{{{r_ns}}}id')].lstrip('/')
-        tgt = tgt if tgt.startswith('xl/') else 'xl/' + tgt
-        rows = []
-        for row in ET.fromstring(z.read(tgt)).iter(f'{{{m}}}row'):
-            vals = {}
-            for cell in row.findall(f'{{{m}}}c'):
-                t, v = cell.get('t'), cell.find(f'{{{m}}}v')
-                if t == 'inlineStr':
-                    val = ''.join(x.text or '' for x in cell.iter(f'{{{m}}}t'))
-                elif v is None:
-                    continue
-                else:
-                    val = ss[int(v.text)] if t == 's' else v.text
-                col = 0
-                for ch in re.match(r'[A-Z]+', cell.get('r')).group():
-                    col = col * 26 + ord(ch) - 64
-                vals[col - 1] = val
-            if vals:
-                rows.append([vals.get(i, '') for i in range(max(vals) + 1)] + [''] * 20)
-        out[s.get('name')] = rows
-    return out
+SCHOOL_COLS = {'school': 'name', 'conference': 'conference', 'team_best': 'roster_best', 'returning_best': 'fall_best',
+               'program': 'major', 'notes': 'notes', 'lat': 'lat', 'lon': 'lon'}
 
 
-def parse_deadline(text):
-    try:
-        return dt.datetime.strptime(text.strip(), '%B %d, %Y').date().isoformat()
-    except ValueError:
-        return None
+def add_schools(c, rows):
+    """rows: dicts with a 'school' key plus any SCHOOL_COLS key, and optional coach/email/role. Returns how many were new."""
+    added = 0
+    rank = c.execute('select coalesce(max(rank), 0) from schools').fetchone()[0]
+    for r in rows:
+        r = {k.strip().lower().replace(' ', '_'): str(v).strip() for k, v in r.items() if v is not None}
+        if not r.get('school'):
+            continue
+        sid = c.execute('select id from schools where lower(name)=lower(?)', (r['school'],)).fetchone()
+        if sid:
+            sid = sid[0]
+        else:
+            rank += 1
+            vals = {col: (float(r[k]) if col in ('lat', 'lon') else r[k]) for k, col in SCHOOL_COLS.items() if r.get(k)}
+            vals['rank'] = rank
+            cur = c.execute(f'insert into schools({", ".join(vals)}) values({", ".join("?" * len(vals))})', tuple(vals.values()))
+            sid, added = cur.lastrowid, added + 1
+        if (r.get('coach') or r.get('email')) and not c.execute(
+                'select 1 from contacts where school_id=? and lower(email)=lower(?) and name=?', (sid, r.get('email', ''), r.get('coach', ''))).fetchone():
+            c.execute('insert into contacts(school_id, name, email, role) values(?,?,?,?)',
+                      (sid, r.get('coach', ''), r.get('email', ''), r.get('role', '')))
+    return added
 
 
-# Facts from coach emails and calls gathered before the app existed, imported once with the sheet.
-EXTRA_CONTACTS = [tuple(x) for x in PROFILE.get('extra_contacts', [])]
-TARGETS = {k: tuple(v) for k, v in PROFILE.get('targets', {}).items()}
-CALLS = PROFILE.get('calls', [])
-
-
-def import_sheet(path=SHEET):
-    d = read_xlsx(path)
-    c = db()
-    with c:
-        for r in d['All Power 4'][3:]:
-            if not r[0].isdigit():
-                continue
-            c.execute('insert or ignore into schools(name, conference, rank, tier, roster_best, fall_best, reason, roster_url)'
-                      ' values(?,?,?,?,?,?,?,?)', (r[1], r[2], int(r[0]), r[3], r[4], r[5], r[9], r[10]))
-        ids = {row['name']: row['id'] for row in c.execute('select id, name from schools')}
-        for r in d['Outreach'][3:]:
-            sid = ids.get(r[0])
-            if not sid:
-                continue
-            c.execute('update schools set major=?, sheet_status=? where id=?', (r[4], r[6], sid))
-            role = r[10]
-            if r[2] or r[3]:
-                c.execute('insert into contacts(school_id, name, email, role) values(?,?,?,?)', (sid, r[2], r[3].strip(), role))
-            if r[7]:
-                c.execute('insert into contacts(school_id, name, email, role) values(?,?,?,?)', (sid, r[7], '', 'Event coach'))
-            if r[8] or r[9]:
-                c.execute('insert into contacts(school_id, name, email, role) values(?,?,?,?)', (sid, r[8], r[9].strip(), 'Recruiting contact / backup'))
-        for school, name, addr, role in EXTRA_CONTACTS:
-            c.execute('insert into contacts(school_id, name, email, role) values(?,?,?,?)', (ids[school], name, addr, role))
-        for school, (mark, note) in TARGETS.items():
-            c.execute('update schools set target_mark=?, target_note=? where id=?', (mark, note, ids[school]))
-        call_ts = int(dt.datetime(2026, 12, 7, 12).timestamp() * 1000)
-        for school in CALLS:
-            c.execute('insert into logs(school_id, ts, kind, text) values(?,?,?,?)',
-                      (ids[school], call_ts, 'call', 'Had a call with the coach (details not logged yet).'))
-            c.execute("update schools set stage='Talking' where id=?", (ids[school],))
-        for r in d['Graduate Programs'][3:]:
-            sid = ids.get(r[0])
-            if sid and r[4]:
-                c.execute('insert into programs(school_id, use, area, program, deadline_text, deadline_date, deadline_status,'
-                          ' deadline_details, assessment, source) values(?,?,?,?,?,?,?,?,?,?)',
-                          (sid, r[2], r[3], r[4], r[9], parse_deadline(r[9]), r[10], r[11], r[7], r[13] or r[12]))
-        for r in d['By Conference'][3:]:
-            if r[0] == 'School rankings by conference':
-                break
-            c.execute('insert or replace into conferences values(?,?,?,?,?,?)', tuple(r[:6]))
-        set_setting(c, 'pr', PROFILE.get('pr', ''))
-        set_setting(c, 'cadence_days', '7')
-        set_setting(c, 'imported_from', path)
-    n = c.execute('select count(*) from schools').fetchone()[0]
-    c.close()
-    return n
+def freemail(c):
+    """Shared mail domains: matching by domain there would mix up schools. Your own school's domain counts too."""
+    home = (setting(c, 'home_domain') or '').lower().lstrip('@')
+    return FREEMAIL | ({home} if home else set())
 
 
 # ---------------------------------------------------------------- matching Gmail messages to schools
@@ -193,9 +126,10 @@ def match_message(c, me, msg):
                 break
         if sid is None:
             domains = {}
+            free = freemail(c)
             for r in c.execute("select school_id, email from contacts where email like '%@%'"):
                 dom = domain_of(r['email'])
-                if dom not in FREEMAIL:
+                if dom not in free:
                     domains.setdefault(dom, r['school_id'])
             for a in others:
                 if domain_of(a) in domains:
@@ -229,7 +163,7 @@ def store_message(c, me, msg):
 class Gmail:
     def __init__(self):
         self.lock = threading.Lock()
-        self.status = {'connected': os.path.exists(TOKEN), 'last_sync': None, 'error': None, 'running': False, 'added': 0, 'note': ''}
+        self.status = {'connected': os.path.exists(TOKEN) and not DEMO, 'last_sync': None, 'error': None, 'running': False, 'added': 0, 'note': ''}
         self.next_call = 0
         self.pending = {}  # oauth state -> code_verifier
 
@@ -301,6 +235,8 @@ class Gmail:
                 return ids
 
     def sync(self):
+        if DEMO:  # never touch a real mailbox with demo data
+            return
         if not self.lock.acquire(blocking=False):
             return
         self.status.update(running=True)
@@ -312,10 +248,12 @@ class Gmail:
                 with c:
                     set_setting(c, 'me', me)
             first = setting(c, 'synced_once') != '1'
-            since = f'after:{SYNC_FROM}' if first else 'newer_than:3d'
-            domains = sorted({domain_of(r[0]) for r in c.execute("select email from contacts where email like '%@%'")} - FREEMAIL)
+            start = setting(c, 'sync_from') or (dt.date.today() - dt.timedelta(days=SYNC_DAYS)).isoformat()
+            since = f'after:{start.replace("-", "/")}' if first else 'newer_than:3d'
+            free = freemail(c)
+            domains = sorted({domain_of(r[0]) for r in c.execute("select email from contacts where email like '%@%'")} - free)
             addrs = sorted({r[0].lower() for r in c.execute("select email from contacts where email like '%@%'")
-                            if domain_of(r[0]) in FREEMAIL})
+                            if domain_of(r[0]) in free})
             terms = domains + addrs
             ids = set()
             for i in range(0, len(terms), 15):
@@ -393,13 +331,14 @@ def state():
            'programs': rows('select * from programs order by school_id, case use when "Preferred" then 0 else 1 end, id'),
            'conferences': rows('select * from conferences'),
            'settings': {r['key']: r['value'] for r in c.execute('select * from settings')},
-           'gmail': {**GMAIL.status, 'has_client': os.path.exists(CLIENT)},
-           'profile': {k: PROFILE.get(k) for k in ('name', 'initials', 'home', 'subject')}}
+           'gmail': {**GMAIL.status, 'has_client': os.path.exists(CLIENT)}, 'demo': DEMO}
     c.close()
     return out
 
 
-SCHOOL_FIELDS = {'stage', 'target_mark', 'target_note', 'waiting_on', 'notes', 'snooze_until'}
+SCHOOL_FIELDS = {'stage', 'target_mark', 'target_note', 'waiting_on', 'notes', 'snooze_until', 'conference', 'roster_best', 'fall_best',
+                 'major', 'lat', 'lon'}
+SETTING_KEYS = {'name', 'event', 'pr', 'term', 'home_school', 'home_domain', 'home_lat', 'home_lon', 'subject', 'cadence_days', 'sync_from'}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -426,7 +365,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_ok():
             return self.send(403)
         u = urllib.parse.urlparse(self.path)
-        static = {'/': ('index.html', 'text/html'), '/templates.js': (os.path.join(DATA, 'templates.js'), 'text/javascript'),
+        static = {'/': ('index.html', 'text/html'), '/static/app.css': ('static/app.css', 'text/css'),
+                  '/static/app.js': ('static/app.js', 'text/javascript'), '/templates.js': (os.path.join(DATA, 'templates.js'), 'text/javascript'),
                   '/deadlines.json': (os.path.join(DATA, 'deadlines.json'), 'application/json'),
                   '/results.json': (os.path.join(DATA, 'results.json'), 'application/json')}
         if u.path in static:
@@ -436,8 +376,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/state':
             return self.json(state())
         if u.path == '/oauth/start':
+            if DEMO:
+                return self.send(400, b'Gmail is off in demo mode', 'text/plain')
             if not os.path.exists(CLIENT):
-                return self.send(400, b'client_secret.json missing: see SETUP.md', 'text/plain')
+                return self.send(400, b'client_secret.json missing: see README.md', 'text/plain')
             return self.send(302, headers=[('Location', GMAIL.auth_url())])
         if u.path == '/oauth/callback':
             q = dict(urllib.parse.parse_qsl(u.query))
@@ -459,7 +401,14 @@ class Handler(BaseHTTPRequestHandler):
         c = db()
         try:
             with c:
-                if parts[0] == 'school':
+                if parts[0] == 'schools':
+                    return self.json({'added': add_schools(c, body['rows'])})
+                elif parts[0] == 'school' and parts[2:] == ['delete']:
+                    sid = int(parts[1])
+                    for t in ('contacts', 'messages', 'logs', 'programs'):
+                        c.execute(f'delete from {t} where school_id=?', (sid,))
+                    c.execute('delete from schools where id=?', (sid,))
+                elif parts[0] == 'school':
                     for k, v in body.items():
                         if k in SCHOOL_FIELDS:
                             c.execute(f'update schools set {k}=? where id=?', (v, int(parts[1])))
@@ -479,12 +428,17 @@ class Handler(BaseHTTPRequestHandler):
                                   (int(body['school_id']),))
                 elif parts[0] == 'log' and parts[2] == 'delete':
                     c.execute('delete from logs where id=?', (int(parts[1]),))
+                elif parts[0] == 'program' and len(parts) == 1:
+                    c.execute('insert into programs(school_id, use, program, deadline_date, deadline_text, source) values(?,?,?,?,?,?)',
+                              (int(body['school_id']), 'Preferred' if body.get('preferred') else '', body['program'],
+                               body.get('deadline_date', ''), body.get('deadline_date', ''), body.get('source', '')))
+                elif parts[0] == 'program' and parts[2:] == ['delete']:
+                    c.execute('delete from programs where id=?', (int(parts[1]),))
                 elif parts[0] == 'program':
                     c.execute('update programs set status=? where id=?', (body.get('status', ''), int(parts[1])))
                 elif parts[0] == 'settings':
-                    for k in ('pr', 'cadence_days'):
-                        if k in body:
-                            set_setting(c, k, body[k])
+                    for k in SETTING_KEYS & body.keys():
+                        set_setting(c, k, body[k])
                 elif parts[0] == 'sync':
                     threading.Thread(target=GMAIL.sync, daemon=True).start()
                 else:
@@ -499,17 +453,18 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     c = db()
     c.executescript(SCHEMA)
-    empty = not c.execute('select 1 from schools').fetchone()
+    try:
+        c.execute('alter table schools add column lat real')  # databases made before the map took coordinates
+        c.execute('alter table schools add column lon real')
+    except sqlite3.OperationalError:
+        pass
+    if DEMO and not c.execute('select 1 from schools').fetchone():
+        import demo
+        with c:
+            demo.seed(c)
     c.close()
-    if empty:
-        paths = [a for a in sys.argv[1:] if not a.startswith('--')]
-        path = paths[0] if paths else SHEET
-        if os.path.isfile(path):
-            print(f'Importing {path} ...')
-            print(f'Imported {import_sheet(path)} schools.')
-        else:
-            print(f'No school sheet at {path or "(none set)"}: set "sheet" in your profile.json, see README.md')
-    threading.Thread(target=GMAIL.loop, daemon=True).start()
+    if not DEMO:
+        threading.Thread(target=GMAIL.loop, daemon=True).start()
     url = f'http://127.0.0.1:{PORT}/'
     print(f'Recruiting tracker running at {url}  (Ctrl+C to stop)')
     if '--no-browser' not in sys.argv:
